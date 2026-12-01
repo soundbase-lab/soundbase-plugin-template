@@ -17,13 +17,15 @@ export async function discoverDevices(pluginConfig) → Device[]
 // one factory per module; export the ones your products need
 export function createSpectrumAnalyzerAdapter(device, pluginConfig) → Adapter
 export function createMonitoringAdapter(device, pluginConfig) → MonitoringAdapter
+export function createIntercomAdapter(device, pluginConfig) → IntercomAdapter
 ```
 
 `main.js` wires whichever factories exist and does nothing else. Which one a
 device gets is decided by its product's manifest `capabilities`:
 `spectrumAnalyzer` opens the spectrum-analyzer adapter, anything else
 (`meters`, `frequency`, `receivers`, …) opens the monitoring adapter, and a
-product with both gets both. A plugin that serves only one kind of device
+product with both gets both. A product with the trait `isIntercomSystem` opens
+only the intercom adapter. A plugin that serves only one kind of device
 exports only that factory. Do not add other exports expecting the shell to
 call them.
 
@@ -407,7 +409,7 @@ change, and for meters on a timer. The shell turns each call into a state
 patch on the `device-state` event and SoundBase's monitoring cards render
 from those patches, the same way they render its built-in devices.
 
-### `open()` → `{ channelCount?, layout?, properties?, identity? }`
+### `open()` → `{ channelCount?, layout?, properties?, propertyGroups?, identity? }`
 
 Connect, then report. `onState` is already assigned when `open()` runs, so
 report the complete state *before* returning — channel names, frequencies,
@@ -419,6 +421,7 @@ moment the device appears rather than filling it in field by field.
 | `channelCount` | how many channels *this unit* has, when it differs from the product's `traits.channelCount`. |
 | `layout` | a replacement for the product's manifest layout, for a unit whose front panel differs from the product's. Rare. |
 | `properties` | `PropertyControl` descriptors — see [`setProperty`](#setpropertycommand). |
+| `propertyGroups` | the settings dialog's sections, in order — see [Laying out the settings dialog](#laying-out-the-settings-dialog). PropertyControl 1.1. |
 | `identity` | `{ model, firmware }`, for the plugin manager. |
 
 Throwing marks the device `failed` with your message, exactly as for the
@@ -508,6 +511,46 @@ wrong type); throw anything else and the host sees `503`.
 a new name against the product's manifest `channelName` rules before sending
 it, so what you receive already fits the device.
 
+#### Laying out the settings dialog
+
+SoundBase puts channel-scoped properties on one tab per channel and
+device-scoped ones on a single **Device** tab, in the order `properties`
+lists them, so list the ones people change most first. PropertyControl 1.1
+adds optional fields that shape the dialog; a 1.0 host ignores them all.
+
+```js
+return {
+  properties: [
+    { id: 'channelName', label: 'Name', group: 'basics', scope: 'channel', /* … */ },
+    { id: 'identifyChannel', role: 'identify', scope: 'channel',
+      value: { type: 'boolean' }, /* … */ },
+    { id: 'operationalPreset', label: 'Operational preset', group: 'rf', scope: 'device',
+      effects: ['deviceRestart'], /* … */ },
+    { id: 'ipMode', label: 'IP mode', group: 'network', scope: 'device',
+      value: { type: 'enum', options: ['DHCP', 'Static'] }, /* … */ },
+    { id: 'staticIpAddress', label: 'IP address', group: 'network', scope: 'device',
+      visibleWhen: { property: 'ipMode', in: ['Static'] },
+      value: { type: 'string', format: 'ipv4' }, /* … */ },
+  ],
+  propertyGroups: [
+    { id: 'basics', label: 'Channel' },
+    { id: 'rf', label: 'RF' },
+    { id: 'network', label: 'Network', collapsed: true, advanced: true },
+  ],
+};
+```
+
+| Field | What SoundBase does with it |
+|---|---|
+| `label` | the row's name. Without it, one derived from `id` (`dantePrimaryIpMode` reads "Dante Primary Ip Mode"). |
+| `group` | files the row under the `propertyGroups` entry with that `id`. Rows with no group, or an undeclared one, sit above the groups. |
+| `propertyGroups[].collapsed` | the group starts closed; a closed group shows its first few values in its title. |
+| `propertyGroups[].advanced` | the group stays hidden until the user turns on **Show advanced**. Network addressing usually belongs here. |
+| `visibleWhen` | shows the row only while the named property (same scope, or device scope) holds one of the `in` values. Hidden while that value is unknown. |
+| `role: 'identify'` | a boolean shown as an **Identify** button in the dialog header instead of a row: the channel's on its tab, the unit's on the Device tab. |
+| `value.format` | on a string: `ipv4` or `subnetMask`. SoundBase will not send a value that does not match. |
+| `effects` | `deviceRestart` or `communicationRestart`: SoundBase asks the user to confirm before sending the change. Declare it on anything that reboots the unit or drops the connection. |
+
 ### `close()`, `onWarnings`, `onFatal`
 
 As for the spectrum-analyzer adapter. `close()` stops your timers and
@@ -515,6 +558,58 @@ releases the transport; `onWarnings` reports the complete current set of
 conditions worth a person's attention; `onFatal(err)` says the transport is
 gone. After `onFatal` the shell ignores anything the dead adapter still
 reports, so a late timer tick cannot resurrect a stale reading.
+
+---
+
+## `createIntercomAdapter(device, pluginConfig)`
+
+IntercomMonitoring 1.0 (`spec/intercom-monitoring.openapi.yaml`). One device
+is one whole intercom system: an antenna net, a matrix, a party-line base
+station. Its beltpacks, antennas, stations, channels and the rest are entities
+*inside* its snapshot, never devices of their own, and it never lands in a
+zone next to RF devices.
+
+```js
+export function createIntercomAdapter(device, pluginConfig) {
+  return {
+    capabilities,            // a Set of registry ids: spec/intercom/capabilities.json
+    async connect() {},      // → the first whole IntercomSnapshot
+    subscribe(listener) {},  // listener(snapshot) on every change; → unsubscribe
+    getSnapshot() {},
+    getConnectionState() {}, // 'connecting' | 'live' | 'degraded' | 'closed'
+    validate(command) {},    // optional: why the system would refuse it, or null
+    async execute(command) {}, // → { ok, error? }
+    disconnect() {},
+  };
+}
+```
+
+**Hand over the whole snapshot every time.** Build it to
+`spec/intercom/snapshot.schema.json`, with every section a fresh object rather
+than one you mutate in place. The shell works out which sections changed,
+coalesces them over 250 ms and sends only those, so a battery dropping by one
+percent costs one section.
+
+**Report what the system said, at its resolution.** A four-step signal is
+`{ step, steps: 4 }`, never an invented percentage. No reading is `null`,
+not zero.
+
+**Commands arrive already checked.** Before `execute` sees a command, the
+shell has validated it against `spec/intercom/commands.schema.json`, refused
+anything missing from `capabilities` or outside the user's `intercomAllow`
+list, asked for a two-step confirmation of every command the registry marks
+show-impacting, and applied the write rate limit. With `intercomDryRun` on it
+never calls `execute` at all. `validate` is for refusals only the system
+knows about: a pack that is not registered, or a blank name. Add the
+`intercomAllow` and `intercomDryRun` config fields to your manifest so users
+can set them.
+
+**The snapshot is the result, not the return value.** `{ ok: true }` means the
+system took the command. SoundBase shows the change when it arrives in the
+next snapshot.
+
+The template's synthetic intercom (`SyntheticIntercomAdapter` in `adapter.js`)
+is a complete example.
 
 ---
 
@@ -552,6 +647,7 @@ class Plugin extends SoundBasePlugin {
 }
 if (typeof adapter.createSpectrumAnalyzerAdapter === 'function') { /* wired */ }
 if (typeof adapter.createMonitoringAdapter === 'function') { /* wired */ }
+if (typeof adapter.createIntercomAdapter === 'function') { /* wired */ }
 ```
 
 **You almost certainly need nothing else.** `this.config` — the current values

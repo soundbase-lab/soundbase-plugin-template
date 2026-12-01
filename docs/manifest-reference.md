@@ -18,37 +18,37 @@ host still loads on an older one; that is deliberate and load-bearing.
 
 ## Top level
 
-| Field | Required | |
-|---|---|---|
-| `manifestVersion` | ✓ | Always `1`. |
-| `id` | ✓ | Lowercase letters, digits and hyphens, starting with a letter or digit. Namespaces every `deviceTypeId` you ship and is **stored in users' projects** — see the warning below. |
-| `name` | ✓ | Human-readable plugin name, shown in the plugin manager. |
-| `version` | ✓ | Yours to choose. Semver is expected but not enforced. |
-| `contract` | ✓ | Which contract you implement. See below. |
-| `runtime` | ✓ | `{ "type": "node", "entrypoint": "main.js" }`. `node` is the only runtime type today, and the entrypoint must resolve inside your plugin folder. |
-| `products` | ✓ | At least one. The models you provide. |
-| `license` | | SPDX id or license name. **Required by the Lab** before it will accept a release. |
-| `platforms` | | Which SoundBase Desktop builds this plugin runs on, as `<process.platform>-<process.arch>`: any of `darwin-arm64` (macOS ARM), `darwin-x64` (macOS Intel), `win32-x64` (Windows 64-bit). **Required by the Lab** before it will accept a release. Shown as icons on your listing; Desktop refuses to install or run the plugin on a machine you did not list. Declare only what you have actually run — see [native-runtimes.md](native-runtimes.md). A manifest without it loads on every machine, ungated. |
-| `repository` | | URL. Shown to users deciding whether to trust you. |
-| `maintainers` | | `[{ name, email?, url? }]` |
-| `deployment` | | `["managed"]` — spawned and supervised by SoundBase. `"attached"` (a plugin running elsewhere on the network) is reserved and not yet supported. |
-| `deviceConfigFields` | | The form SoundBase shows when a user adds one of your devices. |
-| `pluginConfigFields` | | The form for settings belonging to the plugin as a whole. |
-| `template` | | Lineage. Leave it alone — see below. |
-| `stateKeys` | | Every state key a `ChannelMonitoring` adapter may report: core keys by name, extension keys with their definition. `[]` for a spectrum analyzer. See below. |
-| `limits` | | `maxCommandsPerSecond`, `burst`, `maxInFlight`. Advisory. |
+| Field                | Required |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `manifestVersion`    | ✓        | Always `1`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `id`                 | ✓        | Lowercase letters, digits and hyphens, starting with a letter or digit. Namespaces every `deviceTypeId` you ship and is **stored in users' projects** — see the warning below.                                                                                                                                                                                                                                                                                                                               |
+| `name`               | ✓        | Human-readable plugin name, shown in the plugin manager.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `version`            | ✓        | Yours to choose. Semver is expected but not enforced.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `contract`           | ✓        | Which contract you implement. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `runtime`            | ✓        | `{ "type": "node", "entrypoint": "main.js" }`. `node` is the only runtime type today, and the entrypoint must resolve inside your plugin folder.                                                                                                                                                                                                                                                                                                                                                             |
+| `products`           | ✓        | At least one. The models you provide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `license`            |          | SPDX id or license name. **Required by the Lab** before it will accept a release.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `platforms`          |          | Which SoundBase Desktop builds this plugin runs on, as `<process.platform>-<process.arch>`: any of `darwin-arm64` (macOS ARM), `darwin-x64` (macOS Intel), `win32-x64` (Windows 64-bit). **Required by the Lab** before it will accept a release. Shown as icons on your listing; Desktop refuses to install or run the plugin on a machine you did not list. Declare only what you have actually run — see [native-runtimes.md](native-runtimes.md). A manifest without it loads on every machine, ungated. |
+| `repository`         |          | URL. Shown to users deciding whether to trust you.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `maintainers`        |          | `[{ name, email?, url? }]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `deployment`         |          | `["managed"]` — spawned and supervised by SoundBase. `"attached"` (a plugin running elsewhere on the network) is reserved and not yet supported.                                                                                                                                                                                                                                                                                                                                                             |
+| `deviceConfigFields` |          | The form SoundBase shows when a user adds one of your devices.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `pluginConfigFields` |          | The form for settings belonging to the plugin as a whole.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `template`           |          | Lineage. Leave it alone — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `stateKeys`          |          | Every state key a `ChannelMonitoring` adapter may report: core keys by name, extension keys with their definition. `[]` for a spectrum analyzer. See below.                                                                                                                                                                                                                                                                                                                                                  |
+| `limits`             |          | `maxCommandsPerSecond`, `burst`, `maxInFlight`. Advisory.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 > **Choose `id` before you publish anything.** It namespaces every
 > `deviceTypeId` you ship, and those ids are saved inside users' projects.
 > Changing it later strands every device they configured. `npm run rename
-> <id>` updates the five places it appears.
+<id>` updates the five places it appears.
 
 ## `contract`
 
 ```json
 "contract": {
   "core": "1.5",
-  "modules": { "SpectrumAnalyzer": "1.3", "ChannelMonitoring": "1.1", "PropertyControl": "1.0" }
+  "modules": { "SpectrumAnalyzer": "1.3", "ChannelMonitoring": "1.2", "PropertyControl": "1.1" }
 }
 ```
 
@@ -63,30 +63,34 @@ definitely not `template`.
 
 ## `products`
 
-One entry per model. A product is a *type* of device; a device is an instance
+One entry per model. A product is a _type_ of device; a device is an instance
 of one.
 
 ```json
 {
   "deviceTypeId": "plugin:acme-network/sa-3000",
   "manufacturer": { "id": "acme", "name": "Acme Instruments" },
-  "model": { "id": "sa-3000", "name": "SA-3000", "displayName": "Acme SA-3000" },
+  "model": {
+    "id": "sa-3000",
+    "name": "SA-3000",
+    "displayName": "Acme SA-3000"
+  },
   "family": { "id": "acme-sa", "name": "Acme SA" },
   "capabilities": { "spectrumAnalyzer": true },
   "traits": { "isSpectrumAnalyzer": true }
 }
 ```
 
-| | |
-|---|---|
-| `deviceTypeId` | **Required.** Must match `plugin:<your-id>/<model>` exactly. This is what your adapter returns as a device's `product`, and what a saved project records. |
-| `manufacturer` | **Required.** `{ id, name }`. |
-| `model` | **Required.** `{ id, name, displayName? }`. `displayName` is what the picker shows; `name` is the fallback. |
-| `family` | Optional. Groups related models. |
+|                |                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deviceTypeId` | **Required.** Must match `plugin:<your-id>/<model>` exactly. This is what your adapter returns as a device's `product`, and what a saved project records.                                                                                                                                                                    |
+| `manufacturer` | **Required.** `{ id, name }`.                                                                                                                                                                                                                                                                                                |
+| `model`        | **Required.** `{ id, name, displayName? }`. `displayName` is what the picker shows; `name` is the fallback.                                                                                                                                                                                                                  |
+| `family`       | Optional. Groups related models.                                                                                                                                                                                                                                                                                             |
 | `capabilities` | What this product can do, keyed by SoundBase catalog capability id, each `true` or `"conditional"`. `{ "spectrumAnalyzer": true }` for an analyzer. **This is also what decides which adapter a device gets**: `spectrumAnalyzer` → `createSpectrumAnalyzerAdapter`; anything else → `createMonitoringAdapter`; both → both. |
-| `traits` | Static facts about the model. `{ "isSpectrumAnalyzer": true }`. For monitored devices, see below. |
-| `channelName` | Rules for channel names, for monitored devices. See below. |
-| `layout` | How SoundBase draws the product, for monitored devices. See below. |
+| `traits`       | Static facts about the model. `{ "isSpectrumAnalyzer": true }`. For monitored devices, see below.                                                                                                                                                                                                                            |
+| `channelName`  | Rules for channel names, for monitored devices. See below.                                                                                                                                                                                                                                                                   |
+| `layout`       | How SoundBase draws the product, for monitored devices. See below.                                                                                                                                                                                                                                                           |
 
 Support several models by listing several products and returning the right
 `product` per device from `discoverDevices`. One plugin, one manufacturer's
@@ -112,38 +116,38 @@ reports and whose `traits` say what class of thing it is:
 }
 ```
 
-| | |
-|---|---|
-| `capabilities` | SoundBase catalog ids: `meters`, `frequency`, `name`, `mute`, `battery`, `receivers`, `gain`, `power`, … (the schema lists them). `"conditional"` means the device reports it per unit once opened. Unknown ids are tolerated. |
-| `traits` | `isReceiver`, `isTransmitter`, `isIem`, `isRackDevice`, `isPortable`, `isCharger`, `isBaseStation`, `channelCount`, `slotCount`. The device class is the combination — an IEM transmitter is `isTransmitter` + `isIem`; there is no `isMic`. For a combo unit, `channelRoles: ["rx", "rx", "iem"]` gives each channel its role and must agree with `channelCount`. |
-| `manufacturer.logo` | `{ light, dark }` — SVG or PNG files inside your plugin folder, at most 64 KB each, one per colour scheme. Shown on the device's cards. A bad file is a warning in the plugin manager, not a load failure. |
-| `channelName` | What SoundBase enforces before it sends a rename: `maxLength` (required), `uppercase`, `allowsSpaces`, `allowedChars` (an ECMAScript regular expression the whole name must match). |
-| `layout` | See next section. Omit it and SoundBase draws the standard receiver or IEM tile from the traits. |
+|                     |                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `capabilities`      | SoundBase catalog ids: `meters`, `frequency`, `name`, `mute`, `battery`, `receivers`, `gain`, `power`, … (the schema lists them). `"conditional"` means the device reports it per unit once opened. Unknown ids are tolerated.                                                                                                                                     |
+| `traits`            | `isReceiver`, `isTransmitter`, `isIem`, `isRackDevice`, `isPortable`, `isCharger`, `isBaseStation`, `channelCount`, `slotCount`. The device class is the combination — an IEM transmitter is `isTransmitter` + `isIem`; there is no `isMic`. For a combo unit, `channelRoles: ["rx", "rx", "iem"]` gives each channel its role and must agree with `channelCount`. |
+| `manufacturer.logo` | `{ light, dark }` — SVG or PNG files inside your plugin folder, at most 64 KB each, one per colour scheme. Shown on the device's cards. A bad file is a warning in the plugin manager, not a load failure.                                                                                                                                                         |
+| `channelName`       | What SoundBase enforces before it sends a rename: `maxLength` (required), `uppercase`, `allowsSpaces`, `allowedChars` (an ECMAScript regular expression the whole name must match).                                                                                                                                                                                |
+| `layout`            | See next section. Omit it and SoundBase draws the standard receiver or IEM tile from the traits.                                                                                                                                                                                                                                                                   |
 
 ### `layout`
 
 What the device's cards show: a list of primitives in three **slots**, each
 bound by a dotted path to the state your adapter reports. A layout says
-*what* a channel reports; SoundBase decides *where* each node goes, so your
+_what_ a channel reports; SoundBase decides _where_ each node goes, so your
 device has the shape of the cards beside it.
 
-| Slot | Drawn | Bind paths relative to |
-|---|---|---|
-| `channel` | once per channel | that channel's state — `frequency`, `meters.af`, `x.acme.packLink` |
-| `device` | once | the device — `deviceName`, `connection.connected` |
-| `entities.receiver` | once per receiver paired to the channel | the receiver — `name`, `battery`, `meters.rf1` |
+| Slot                | Drawn                                   | Bind paths relative to                                             |
+| ------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| `channel`           | once per channel                        | that channel's state — `frequency`, `meters.af`, `x.acme.packLink` |
+| `device`            | once                                    | the device — `deviceName`, `connection.connected`                  |
+| `entities.receiver` | once per receiver paired to the channel | the receiver — `name`, `battery`, `meters.rf1`                     |
 
 Seven node types:
 
-| Node | Fields | Draws |
-|---|---|---|
-| `meter` | `bind`, `metric`, `label?` | a meter with the scale and colours of that metric: `AUDIO_LEVEL`, `AUDIO_LEVEL_RIGHT`, `RF_LEVEL`, `QUALITY`, `BATTERY`, `MUTE`, `INTERFERENCE`, `DIVERSITY` |
-| `indicator` | `bind`, `label?`, `tone?`, `on?` | a lamp, lit when the bound value equals `on` (default `true`) |
-| `value` | `bind`, `label?`, `unit?`, `format?`, `precision?` | text; `format` is `text`, `number`, `integer`, `frequency`, `dbm` or `percent` |
-| `battery` | `bind`, `label?` | a battery gauge from `{ percent, lifetimeInMinutes? }` or a bare percentage |
-| `text` | `text`, `tone?` | static text |
-| `group` | `children`, `label?`, `direction?` | a row or column of nodes in an entity row; in the `channel` slot it only gathers nodes (see below) |
-| `control` | `propertyId`, `label?` | a `PropertyControl` descriptor, offered in the device's settings |
+| Node        | Fields                                             | Draws                                                                                                                                                        |
+| ----------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `meter`     | `bind`, `metric`, `label?`                         | a meter with the scale and colours of that metric: `AUDIO_LEVEL`, `AUDIO_LEVEL_RIGHT`, `RF_LEVEL`, `QUALITY`, `BATTERY`, `MUTE`, `INTERFERENCE`, `DIVERSITY` |
+| `indicator` | `bind`, `label?`, `tone?`, `on?`                   | a lamp, lit when the bound value equals `on` (default `true`)                                                                                                |
+| `value`     | `bind`, `label?`, `unit?`, `format?`, `precision?` | text; `format` is `text`, `number`, `integer`, `frequency`, `dbm` or `percent`                                                                               |
+| `battery`   | `bind`, `label?`                                   | a battery gauge from `{ percent, lifetimeInMinutes? }` or a bare percentage                                                                                  |
+| `text`      | `text`, `tone?`                                    | static text                                                                                                                                                  |
+| `group`     | `children`, `label?`, `direction?`                 | a row or column of nodes in an entity row; in the `channel` slot it only gathers nodes (see below)                                                           |
+| `control`   | `propertyId`, `label?`                             | a `PropertyControl` descriptor, offered in the device's settings                                                                                             |
 
 `tone` is one of the theme's semantic tones — `neutral`, `info`, `success`,
 `warning`, `destructive` — and is the only colour a layout may ask for.
@@ -157,14 +161,14 @@ plugin's second product carries a complete worked layout.
 On the grid card the `channel` slot's nodes are placed by type, in the order
 you list them:
 
-| Node | Goes to |
-|---|---|
-| `meter` | the meter strip. `AUDIO_LEVEL` followed by `AUDIO_LEVEL_RIGHT` draws as one stereo meter with the dB scale between. |
-| `value`, `text`, `indicator` | the status cells. A `value` shows its bare reading, with its `label` on hover. The card shows the first **four** cells (eight when there is no mute cell); the list view shows all of them. |
-| the `indicator` bound to `mute` | the large mute cell, red when muted |
-| `battery` | the row under the meters |
-| anything bound to `channelName` or `frequency` | nowhere — the card shows both in its own bands |
-| `control` | the device's settings, not the card |
+| Node                                           | Goes to                                                                                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meter`                                        | the meter strip. `AUDIO_LEVEL` followed by `AUDIO_LEVEL_RIGHT` draws as one stereo meter with the dB scale between.                                                                         |
+| `value`, `text`, `indicator`                   | the status cells. A `value` shows its bare reading, with its `label` on hover. The card shows the first **four** cells (eight when there is no mute cell); the list view shows all of them. |
+| the `indicator` bound to `mute`                | the large mute cell, red when muted                                                                                                                                                         |
+| `battery`                                      | the row under the meters                                                                                                                                                                    |
+| anything bound to `channelName` or `frequency` | nowhere — the card shows both in its own bands                                                                                                                                              |
+| `control`                                      | the device's settings, not the card                                                                                                                                                         |
 
 So list the three or four readings that matter most first. `group` and
 `direction` do not move a channel node. The list view files the same nodes
@@ -178,12 +182,12 @@ layout as before. Your plugin needs an SDK that implements ChannelMonitoring
 package it was installed with, and an older one leaves these properties off.
 Declare `"ChannelMonitoring": "1.1"` when you move to that SDK.
 
-| Property | On | Does |
-|---|---|---|
-| `meterStyle` | the layout | `"led"` (the default) draws every meter as a column of LEDs, `"bar"` as a filled bar. One choice per layout. |
-| `region` | a node with a `bind`, or `text` | overrides the placement above: `"cells"` (a status cell — also how a `frequency` value or the `mute` indicator gets there), `"primary"` (an `indicator` as the large cell in place of mute, lit in its `tone`), `"footer"` (the row under the meters), `"detail"` (off the grid card; the list view still shows it) |
-| `visibleWhen` | any node | draws the node only while a condition on the slot's state holds; on a `group` it hides everything inside |
-| `labelFrom` | `meter`, `indicator`, `value`, `battery` | reads the label from state, with `label` as the fallback |
+| Property      | On                                       | Does                                                                                                                                                                                                                                                                                                                |
+| ------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meterStyle`  | the layout                               | `"led"` (the default) draws every meter as a column of LEDs, `"bar"` as a filled bar. One choice per layout.                                                                                                                                                                                                        |
+| `region`      | a node with a `bind`, or `text`          | overrides the placement above: `"cells"` (a status cell — also how a `frequency` value or the `mute` indicator gets there), `"primary"` (an `indicator` as the large cell in place of mute, lit in its `tone`), `"footer"` (the row under the meters), `"detail"` (off the grid card; the list view still shows it) |
+| `visibleWhen` | any node                                 | draws the node only while a condition on the slot's state holds; on a `group` it hides everything inside                                                                                                                                                                                                            |
+| `labelFrom`   | `meter`, `indicator`, `value`, `battery` | reads the label from state, with `label` as the fallback                                                                                                                                                                                                                                                            |
 
 A condition is `{ "bind", "equals"?, "notEquals"?, "in"? }`. Every operator
 you name must hold; with none, the bound value must be truthy. A hidden cell
@@ -250,22 +254,22 @@ declares at `open()`. Learn it once.
 }
 ```
 
-| Property | | |
-|---|---|---|
-| `id` | ✓ | The key this field's value appears under. |
-| `type` | ✓ | `textinput`, `number`, `dropdown`, `checkbox`, `static-text`. |
-| `label` | ✓ | Shown beside the input. |
-| `default` | | Value the form starts from when the project has none saved. |
-| `required` | | Marks the field mandatory. |
-| `secret` | | Masks the input. Note that project data is not encrypted — see the caveat below. |
-| `choices` | | `[{ id, label }]`. Required for `dropdown`, ignored otherwise. |
-| `unit` | | Suffix shown beside the input, e.g. `dBm`, `Hz`. |
-| `min`, `max`, `step` | | For `number`. **Advisory — clamp in the adapter too.** |
-| `help` | | Explanation of the field, opened from a **?** beside its label rather than printed on the form. A small subset of Markdown is rendered — see [Text the user reads](adapter-reference.md#text-the-user-reads). For a `static-text` field, this or `default` is the note itself. |
+| Property             |     |                                                                                                                                                                                                                                                                                |
+| -------------------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                 | ✓   | The key this field's value appears under.                                                                                                                                                                                                                                      |
+| `type`               | ✓   | `textinput`, `number`, `dropdown`, `checkbox`, `static-text`.                                                                                                                                                                                                                  |
+| `label`              | ✓   | Shown beside the input.                                                                                                                                                                                                                                                        |
+| `default`            |     | Value the form starts from when the project has none saved.                                                                                                                                                                                                                    |
+| `required`           |     | Marks the field mandatory.                                                                                                                                                                                                                                                     |
+| `secret`             |     | Masks the input. Note that project data is not encrypted — see the caveat below.                                                                                                                                                                                               |
+| `choices`            |     | `[{ id, label }]`. Required for `dropdown`, ignored otherwise.                                                                                                                                                                                                                 |
+| `unit`               |     | Suffix shown beside the input, e.g. `dBm`, `Hz`.                                                                                                                                                                                                                               |
+| `min`, `max`, `step` |     | For `number`. **Advisory — clamp in the adapter too.**                                                                                                                                                                                                                         |
+| `help`               |     | Explanation of the field, opened from a **?** beside its label rather than printed on the form. A small subset of Markdown is rendered — see [Text the user reads](adapter-reference.md#text-the-user-reads). For a `static-text` field, this or `default` is the note itself. |
 
 **Which list does a field belong in?**
 
-- **`deviceConfigFields`** — anything that identifies or addresses *one*
+- **`deviceConfigFields`** — anything that identifies or addresses _one_
   device: an IP address, a port, a serial path, a channel. The values arrive in
   `device.config` and are stored per device in the project, so they travel to
   whoever opens it next.
@@ -305,7 +309,9 @@ contract, and an old lineage does not make an incompatible plugin compatible.
   "version": "0.1.0",
   "license": "MIT",
   "repository": "https://github.com/acme/soundbase-plugin-acme",
-  "maintainers": [{ "name": "Acme Instruments", "email": "support@acme.example" }],
+  "maintainers": [
+    { "name": "Acme Instruments", "email": "support@acme.example" }
+  ],
   "contract": { "core": "1.5", "modules": { "SpectrumAnalyzer": "1.3" } },
   "runtime": { "type": "node", "entrypoint": "main.js" },
   "deployment": ["managed"],
@@ -314,7 +320,11 @@ contract, and an old lineage does not make an incompatible plugin compatible.
     {
       "deviceTypeId": "plugin:acme-network/sa-3000",
       "manufacturer": { "id": "acme", "name": "Acme Instruments" },
-      "model": { "id": "sa-3000", "name": "SA-3000", "displayName": "Acme SA-3000" },
+      "model": {
+        "id": "sa-3000",
+        "name": "SA-3000",
+        "displayName": "Acme SA-3000"
+      },
       "family": { "id": "acme-sa", "name": "Acme SA" },
       "capabilities": { "spectrumAnalyzer": true },
       "traits": { "isSpectrumAnalyzer": true }
@@ -329,7 +339,12 @@ contract, and an old lineage does not make an incompatible plugin compatible.
     }
   ],
   "deviceConfigFields": [
-    { "id": "host", "type": "textinput", "label": "IP address", "required": true },
+    {
+      "id": "host",
+      "type": "textinput",
+      "label": "IP address",
+      "required": true
+    },
     { "id": "port", "type": "number", "label": "Port", "default": 5025 }
   ],
   "stateKeys": []

@@ -1,4 +1,4 @@
-// Synthetic adapters — one per module — for the two products the manifest
+// Synthetic adapters — one per module — for the three products the manifest
 // declares. Replace this file (and, for anything with a wire protocol, a
 // driver/ beside it) to build a real plugin: main.js, the manifest shape and
 // the shell stay exactly as they are. A plugin that only does one of the two
@@ -12,6 +12,7 @@ import { HttpError } from '@soundbase/plugin-shell';
 // `npm run rename` keeps them in step; a test asserts they agree.
 export const PRODUCT = 'plugin:template/synthetic';
 export const IEM_PRODUCT = 'plugin:template/synthetic-iem';
+export const INTERCOM_PRODUCT = 'plugin:template/synthetic-intercom';
 
 // ---------------------------------------------------------------------------
 // SpectrumAnalyzer: a synthetic spectrum
@@ -366,6 +367,280 @@ export function createMonitoringAdapter(device, pluginConfig) {
 }
 
 // ---------------------------------------------------------------------------
+// IntercomMonitoring: a synthetic intercom system
+// ---------------------------------------------------------------------------
+
+// What this system can report and do, by capability-registry id. The shell
+// serves the list, refuses any command missing from it, and asks for a
+// two-step confirmation before System.Radio.Enabled.Set (the registry marks it
+// show-impacting).
+const INTERCOM_CAPABILITIES = [
+  'System.Status',
+  'Beltpack.Identity.Status',
+  'Beltpack.Battery.Status',
+  'Beltpack.Link.Status',
+  'Beltpack.Audio.Level.Status',
+  'Antenna.Status',
+  'Channel.Status',
+  'System.Events.Log',
+  'Beltpack.Locate',
+  'Beltpack.Name.Set',
+  'Beltpack.Audio.Level.Set',
+  'System.Radio.Enabled.Set',
+];
+const INTERCOM_TICK_MS = 1000;
+const SIGNAL_LABELS = [null, 'Poor', 'Fair', 'Good', 'Excellent'];
+const MAX_EVENTS = 20;
+
+const syntheticBeltpack = (id, name, percent) => ({
+  kind: 'beltpack',
+  id,
+  vendor: 'synthetic',
+  number: Number(id),
+  name,
+  model: 'Synthetic Pack',
+  serial: null,
+  firmware: '1.0.0',
+  registered: true,
+  profileId: null,
+  link: {
+    online: true,
+    antennaId: '10',
+    quality: 75,
+    signal: { step: 3, steps: 4, label: SIGNAL_LABELS[3] },
+    lastSeen: null,
+    connectedSince: null,
+  },
+  battery: { percent, state: 'discharging', temperatureC: 31 },
+  audio: [
+    {
+      id: 'headset.output',
+      label: 'Headset',
+      value: -6,
+      min: -24,
+      max: 6,
+      step: 1,
+      unit: 'dB',
+    },
+  ],
+});
+
+// A vendor adapter's job is to turn whatever the hardware says into a whole
+// vendor-neutral IntercomSnapshot and hand it to every listener when anything
+// changes. The shell works out which sections changed and sends only those.
+class SyntheticIntercomAdapter {
+  constructor(device) {
+    this.device = device;
+    this.capabilities = new Set(INTERCOM_CAPABILITIES);
+    this.listeners = new Set();
+    this.state = 'connecting';
+    this.tickCount = 0;
+    this.eventCount = 0;
+    this.timer = null;
+    const now = new Date().toISOString();
+    this.snapshot = {
+      system: {
+        vendor: 'synthetic',
+        name: device.name || 'Synthetic Intercom',
+        firmware: '1.0.0',
+        radioEnabled: true,
+      },
+      beltpacks: {
+        1: syntheticBeltpack('1', 'PACK 01', 82),
+        2: syntheticBeltpack('2', 'PACK 02', 41),
+      },
+      antennas: {
+        10: {
+          kind: 'antenna',
+          id: '10',
+          vendor: 'synthetic',
+          name: 'ANT 10',
+          online: true,
+          temperatureC: 44,
+          radio: { enabled: true, powerLevel: 'normal', master: true },
+          beltpackIds: ['1', '2'],
+          capacity: 10,
+          issues: [],
+        },
+      },
+      channels: {
+        1: {
+          kind: 'channel',
+          id: '1',
+          vendor: 'synthetic',
+          name: 'PROD',
+          enabled: true,
+          memberIds: [
+            { kind: 'beltpack', id: '1' },
+            { kind: 'beltpack', id: '2' },
+          ],
+        },
+      },
+      events: [],
+      errors: [],
+      updatedAt: now,
+    };
+  }
+
+  async connect() {
+    this.state = 'live';
+    this.timer = setInterval(() => this.tick(), INTERCOM_TICK_MS);
+    this.timer.unref?.();
+    return this.snapshot;
+  }
+
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  getSnapshot() {
+    return this.snapshot;
+  }
+
+  getConnectionState() {
+    return this.state;
+  }
+
+  // Reasons the "hardware" would refuse a command the schema allows. The shell
+  // has already checked the shape, the capability list and the allow-list.
+  validate(command) {
+    const { type, params } = command;
+    if (
+      type.startsWith('Beltpack.') &&
+      !this.snapshot.beltpacks[params.beltpackId]
+    ) {
+      return `no beltpack ${params.beltpackId}`;
+    }
+    if (type === 'Beltpack.Name.Set' && !params.name.trim()) {
+      return 'a beltpack name cannot be blank';
+    }
+    if (
+      type === 'Beltpack.Audio.Level.Set' &&
+      params.level !== 'headset.output'
+    ) {
+      return `this pack has no ${params.level} level`;
+    }
+    return null;
+  }
+
+  // Apply the command and let the new state reach SoundBase through the next
+  // snapshot. The result only says whether the system accepted it.
+  async execute(command) {
+    const { type, params } = command;
+    if (type === 'Beltpack.Name.Set') {
+      this.updateBeltpack(params.beltpackId, () => ({
+        name: params.name.trim(),
+      }));
+    } else if (type === 'Beltpack.Audio.Level.Set') {
+      this.updateBeltpack(params.beltpackId, (pack) => ({
+        audio: pack.audio.map((level) =>
+          level.id === params.level
+            ? {
+                ...level,
+                value: clamp(Math.round(params.value), level.min, level.max),
+              }
+            : level
+        ),
+      }));
+    } else if (type === 'System.Radio.Enabled.Set') {
+      this.update({
+        system: { ...this.snapshot.system, radioEnabled: params.enabled },
+        antennas: Object.fromEntries(
+          Object.entries(this.snapshot.antennas).map(([id, antenna]) => [
+            id,
+            {
+              ...antenna,
+              radio: { ...antenna.radio, enabled: params.enabled },
+            },
+          ])
+        ),
+      });
+    }
+    // Beltpack.Locate has no state to show; the event log records it
+    this.logEvent('info', type, params.beltpackId, `${type} accepted`);
+    return { ok: true };
+  }
+
+  disconnect() {
+    clearInterval(this.timer);
+    this.timer = null;
+    this.state = 'closed';
+    this.listeners.clear();
+  }
+
+  // once a second: batteries drain and the link signal drifts
+  tick() {
+    this.tickCount += 1;
+    const radioOn = this.snapshot.system.radioEnabled;
+    for (const id of Object.keys(this.snapshot.beltpacks)) {
+      this.updateBeltpack(id, (pack, index) => {
+        const step = radioOn ? 2 + ((this.tickCount + index) % 3) : 0;
+        return {
+          battery: {
+            ...pack.battery,
+            percent:
+              this.tickCount % 10 === 0
+                ? Math.max(0, pack.battery.percent - 1)
+                : pack.battery.percent,
+          },
+          link: {
+            ...pack.link,
+            online: radioOn,
+            // no link is no reading, not a zero one
+            quality: radioOn ? step * 25 : null,
+            signal: radioOn
+              ? { step, steps: 4, label: SIGNAL_LABELS[step] }
+              : null,
+            lastSeen: new Date().toISOString(),
+          },
+        };
+      });
+    }
+  }
+
+  updateBeltpack(id, change) {
+    const index = Object.keys(this.snapshot.beltpacks).indexOf(id);
+    const pack = this.snapshot.beltpacks[id];
+    this.update({
+      beltpacks: {
+        ...this.snapshot.beltpacks,
+        [id]: { ...pack, ...change(pack, index) },
+      },
+    });
+  }
+
+  logEvent(severity, kind, beltpackId, message) {
+    const event = {
+      id: `e${++this.eventCount}`,
+      time: new Date().toISOString(),
+      severity,
+      kind,
+      subject: beltpackId ? { kind: 'beltpack', id: beltpackId } : null,
+      message,
+    };
+    this.update({
+      // the contract keeps events oldest first
+      events: [...this.snapshot.events, event].slice(-MAX_EVENTS),
+    });
+  }
+
+  // replace whole sections, never mutate the snapshot listeners already hold
+  update(sections) {
+    this.snapshot = {
+      ...this.snapshot,
+      ...sections,
+      updatedAt: new Date().toISOString(),
+    };
+    for (const listener of this.listeners) listener(this.snapshot);
+  }
+}
+
+export function createIntercomAdapter(device) {
+  return new SyntheticIntercomAdapter(device);
+}
+
+// ---------------------------------------------------------------------------
 // discovery
 // ---------------------------------------------------------------------------
 
@@ -382,6 +657,12 @@ export async function discoverDevices() {
       id: 'synthetic-iem:1',
       name: 'Synthetic IEM',
       product: IEM_PRODUCT,
+      transport: { kind: 'synthetic' },
+    },
+    {
+      id: 'synthetic-intercom:1',
+      name: 'Synthetic Intercom',
+      product: INTERCOM_PRODUCT,
       transport: { kind: 'synthetic' },
     },
   ];

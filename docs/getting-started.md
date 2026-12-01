@@ -158,9 +158,10 @@ factory per module your products use:
 export async function discoverDevices(pluginConfig) → Device[]
 export function createSpectrumAnalyzerAdapter(device, pluginConfig) → adapter   // spectrum sources
 export function createMonitoringAdapter(device, pluginConfig) → adapter         // receivers, IEM transmitters
+export function createIntercomAdapter(device, pluginConfig) → adapter           // intercom systems
 ```
 
-The template exports both, one synthetic device of each kind; a plugin for
+The template exports all three, one synthetic device of each kind; a plugin for
 one kind of device keeps only the factory it needs.
 
 Full reference: [adapter-reference.md](adapter-reference.md). For a worked

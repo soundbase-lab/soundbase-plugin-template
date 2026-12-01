@@ -92,7 +92,7 @@ per model, plus the config fields SoundBase should render.
 **3. Replace `adapter.js`.** It exports `discoverDevices` and one adapter
 factory per module — `createSpectrumAnalyzerAdapter` for a spectrum source,
 `createMonitoringAdapter` for a receiver or IEM transmitter that lands in
-device monitoring. The template ships one synthetic device of each; keep the
+device monitoring, `createIntercomAdapter` for a whole intercom system. The template ships one synthetic device of each; keep the
 factory your hardware needs:
 
 ```js

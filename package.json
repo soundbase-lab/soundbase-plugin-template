@@ -1,6 +1,6 @@
 {
   "name": "soundbase-plugin-template",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Starting point for a SoundBase plugin: a synthetic spectrum analyzer served by the plugin shell.",
   "license": "BUSL-1.1",
   "type": "module",
@@ -19,14 +19,14 @@
     "pack:release": "node scripts/pack-release.mjs"
   },
   "dependencies": {
-    "@soundbase/plugin-contract": "^0.13.0",
-    "@soundbase/plugin-shell": "^0.13.0"
+    "@soundbase/plugin-contract": "^0.14.0",
+    "@soundbase/plugin-shell": "^0.14.0"
   },
   "soundbase": {
     "template": {
       "name": "soundbase-plugin-template",
-      "version": "1.0.18"
+      "version": "1.0.22"
     },
-    "generatedFrom": "f8cfc075d0401500159799b7a9acacc056a82713"
+    "generatedFrom": "5491de8d0a287400efec189699d769222975cec4"
   }
 }

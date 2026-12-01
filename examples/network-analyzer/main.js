@@ -22,6 +22,12 @@ if (typeof adapter.createMonitoringAdapter === 'function') {
   };
 }
 
+if (typeof adapter.createIntercomAdapter === 'function') {
+  Plugin.prototype.createIntercomAdapter = function (device) {
+    return adapter.createIntercomAdapter(device, this.config);
+  };
+}
+
 export default runPlugin(Plugin, {
   manifestPath: new URL('./soundbase-plugin.json', import.meta.url),
 });

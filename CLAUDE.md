@@ -74,11 +74,20 @@ export function createSpectrumAnalyzerAdapter(device, pluginConfig) → {
   onFatal                → assigned by the shell; call it when the transport dies
 }
 export function createMonitoringAdapter(device, pluginConfig) → {
-  open()                 → { channelCount?, layout?, properties?, identity? }; report full state first
+  open()                 → { channelCount?, layout?, properties?, propertyGroups?, identity? }; report full state first
   close()
   setProperty(command)   → apply { propertyId, channelIndex?, entityId?, value }; report the result via onState
   onState                → assigned by the shell; onState(key, value) for every state change
   onWarnings, onFatal    → assigned by the shell
+}
+export function createIntercomAdapter(device, pluginConfig) → {   // trait isIntercomSystem
+  capabilities           → Set of registry ids from spec/intercom/capabilities.json
+  connect()              → the first whole IntercomSnapshot
+  subscribe(listener)    → listener(snapshot) with the whole snapshot on every change
+  getSnapshot(), getConnectionState()
+  validate(command)?     → why the system would refuse it, or null
+  execute(command)       → { ok, error? }; the change arrives in the next snapshot
+  disconnect()
 }
 ```
 
@@ -92,6 +101,8 @@ node_modules/@soundbase/plugin-contract/spec/
   spectrum-analyzer.openapi.yaml
   channel-monitoring.openapi.yaml
   property-control.openapi.yaml
+  intercom-monitoring.openapi.yaml
+  intercom/                     the neutral snapshot, command and capability schemas
   state-keys.json
 ```
 

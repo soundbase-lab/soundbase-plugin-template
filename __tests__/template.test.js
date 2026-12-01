@@ -11,8 +11,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HANDSHAKE_PREFIX, SSE_EVENTS } from '@soundbase/plugin-contract';
-import { IEM_PRODUCT, PRODUCT } from '../adapter.js';
+import {
+  HANDSHAKE_PREFIX,
+  INTERCOM_UPDATE_COALESCE_MS,
+  SSE_EVENTS,
+  snapshotIdentityProblems,
+} from '@soundbase/plugin-contract';
+import { IEM_PRODUCT, INTERCOM_PRODUCT, PRODUCT } from '../adapter.js';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../soundbase-plugin.json', import.meta.url), 'utf8')
@@ -50,7 +55,7 @@ test('the manifest is valid and the handshake reports a real port', () => {
 // warning line in the plugin log. Catch it here instead.
 test('every product the adapter announces is declared in the manifest', () => {
   const declared = manifest.products.map((p) => p.deviceTypeId);
-  for (const product of [PRODUCT, IEM_PRODUCT]) {
+  for (const product of [PRODUCT, IEM_PRODUCT, INTERCOM_PRODUCT]) {
     assert.ok(
       declared.includes(product),
       `adapter.js announces ${product}, but soundbase-plugin.json declares only ` +
@@ -392,4 +397,152 @@ test('a command the device cannot take is 400 with a reason', async () => {
   });
   assert.equal(noChannel.status, 400);
   assert.equal(noChannel.body.error, 'unknown_channel');
+});
+
+// ---------------------------------------------------------------------------
+// IntercomMonitoring: the synthetic intercom system
+// ---------------------------------------------------------------------------
+
+const INTERCOM_ID = 'synthetic-intercom:1';
+const INTERCOM_PATH = `/devices/${encodeURIComponent(INTERCOM_ID)}/intercom`;
+const intercomFrames = (records, event) =>
+  records.filter((r) => r.event === event && r.data.deviceId === INTERCOM_ID);
+const intercomCommand = (body) =>
+  request('POST', `${INTERCOM_PATH}/commands`, body);
+
+test('the intercom system sends a whole snapshot, then only what changed', async (t) => {
+  const stream = await openEvents();
+  t.after(() => stream.close());
+
+  const added = await request('POST', '/devices', {
+    id: INTERCOM_ID,
+    product: INTERCOM_PRODUCT,
+  });
+  assert.equal(added.status, 201);
+  await delay(80);
+
+  const [first] = intercomFrames(stream.records, SSE_EVENTS.INTERCOM_SNAPSHOT);
+  assert.ok(first, 'intercom-snapshot on connect');
+  assert.equal(first.data.state, 'live');
+  assert.deepEqual(snapshotIdentityProblems(first.data.snapshot), []);
+  assert.deepEqual(Object.keys(first.data.snapshot.beltpacks), ['1', '2']);
+  // an intercom system is its own kind: it never sends channel device state
+  assert.equal(
+    stream.records.some(
+      (r) =>
+        r.event === SSE_EVENTS.DEVICE_STATE && r.data.deviceId === INTERCOM_ID
+    ),
+    false
+  );
+
+  // the once-a-second tick moves link signal; nothing else changed
+  await delay(1000 + INTERCOM_UPDATE_COALESCE_MS + 100);
+  const updates = intercomFrames(stream.records, SSE_EVENTS.INTERCOM_UPDATE);
+  assert.ok(updates.length >= 1, 'an update after a tick');
+  assert.deepEqual(updates[0].data.changed, ['beltpacks']);
+  assert.equal('antennas' in updates[0].data.snapshot, false);
+
+  const { body } = await request('GET', `${INTERCOM_PATH}/capabilities`);
+  assert.ok(body.supported.includes('Beltpack.Name.Set'));
+  assert.ok(!body.supported.includes('Beltpack.Registration.Remove'));
+});
+
+test('an intercom rename arrives as observed state, and refusals say why', async (t) => {
+  const stream = await openEvents();
+  t.after(() => stream.close());
+
+  const renamed = await intercomCommand({
+    command: {
+      type: 'Beltpack.Name.Set',
+      params: { beltpackId: '2', name: ' FOH ' },
+    },
+  });
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  await delay(INTERCOM_UPDATE_COALESCE_MS + 100);
+  const update = intercomFrames(stream.records, SSE_EVENTS.INTERCOM_UPDATE).at(
+    -1
+  );
+  assert.ok(update.data.changed.includes('beltpacks'));
+  assert.ok(update.data.changed.includes('events'));
+  assert.equal(update.data.snapshot.beltpacks['2'].name, 'FOH');
+
+  // events stay oldest first, as the snapshot contract says
+  await intercomCommand({
+    command: {
+      type: 'Beltpack.Name.Set',
+      params: { beltpackId: '2', name: 'MON' },
+    },
+  });
+  await delay(INTERCOM_UPDATE_COALESCE_MS + 100);
+  const { events } = intercomFrames(
+    stream.records,
+    SSE_EVENTS.INTERCOM_UPDATE
+  ).at(-1).data.snapshot;
+  const order = events.map((e) => Number(e.id.slice(1)));
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b)
+  );
+
+  const blank = await intercomCommand({
+    command: {
+      type: 'Beltpack.Name.Set',
+      params: { beltpackId: '2', name: '  ' },
+    },
+  });
+  assert.equal(blank.status, 422);
+
+  const missing = await intercomCommand({
+    command: { type: 'Beltpack.Locate', params: { beltpackId: '9' } },
+  });
+  assert.equal(missing.status, 422);
+
+  const unsupported = await intercomCommand({
+    command: {
+      type: 'Beltpack.Registration.Remove',
+      params: { beltpackId: '1' },
+    },
+  });
+  assert.equal(unsupported.status, 422);
+});
+
+test('switching the radio off needs the two-step confirm', async (t) => {
+  const stream = await openEvents();
+  t.after(() => stream.close());
+  const command = {
+    type: 'System.Radio.Enabled.Set',
+    params: { enabled: false },
+  };
+
+  const first = await intercomCommand({ command });
+  assert.equal(first.status, 202);
+  await delay(INTERCOM_UPDATE_COALESCE_MS + 100);
+  assert.equal(
+    intercomFrames(stream.records, SSE_EVENTS.INTERCOM_UPDATE).some((u) =>
+      u.data.changed.includes('system')
+    ),
+    false,
+    'nothing happens before the confirmation'
+  );
+
+  const confirmed = await intercomCommand({
+    command,
+    confirmToken: first.body.confirmToken,
+  });
+  assert.equal(confirmed.status, 200);
+  await delay(INTERCOM_UPDATE_COALESCE_MS + 100);
+  const update = intercomFrames(
+    stream.records,
+    SSE_EVENTS.INTERCOM_UPDATE
+  ).find((u) => u.data.changed.includes('system'));
+  assert.equal(update.data.snapshot.system.radioEnabled, false);
+  assert.equal(update.data.snapshot.antennas['10'].radio.enabled, false);
+
+  // put it back so the demo keeps running for anything after this test
+  const restore = { ...command, params: { enabled: true } };
+  const again = await intercomCommand({ command: restore });
+  await intercomCommand({
+    command: restore,
+    confirmToken: again.body.confirmToken,
+  });
 });
