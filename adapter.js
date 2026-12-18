@@ -176,6 +176,9 @@ const nearestTxPower = (mw) =>
 class SyntheticIemAdapter {
   constructor(device) {
     this.device = device;
+    // core 1.6: which of the manifest's alertKinds the project has on, and
+    // its battery percentages. setAlertSettings replaces it.
+    this.alerts = device.alerts;
     this.channels = {
       1: {
         channelName: 'VOX L',
@@ -246,6 +249,36 @@ class SyntheticIemAdapter {
       properties: this.properties(),
       identity: { model: 'Synthetic IEM', firmware: '0.1.0' },
     };
+  }
+
+  /** The project changed its alert settings; judge the packs again. */
+  setAlertSettings(alerts) {
+    this.alerts = alerts;
+    this.reportWarnings();
+  }
+
+  /**
+   * The complete current set of warnings. A warning tagged with a `kind` the
+   * manifest declares can become an alert in SoundBase; `channel` puts it on
+   * that channel. Each pack has its own id, so two low packs are two alerts.
+   */
+  reportWarnings() {
+    const warnings = [];
+    if (this.alerts?.enabledKinds.includes('pack-battery-low')) {
+      const { batteryWarningPercent, batteryCriticalPercent } = this.alerts;
+      for (const pack of Object.values(this.packs)) {
+        const { percent } = pack.battery;
+        if (percent > batteryWarningPercent) continue;
+        warnings.push({
+          id: `pack-battery-${pack.id.replace(/[^a-z0-9-]+/g, '-')}`,
+          kind: 'pack-battery-low',
+          channel: pack.channel,
+          severity: percent <= batteryCriticalPercent ? 'critical' : 'warning',
+          message: `${pack.name} is at ${percent}%. Change its batteries.`,
+        });
+      }
+    }
+    this.onWarnings?.(warnings);
   }
 
   async close() {
@@ -356,6 +389,7 @@ class SyntheticIemAdapter {
       });
     }
     this.onState?.('receivers', { added: [], updated, removed: [] });
+    this.reportWarnings();
   }
 }
 

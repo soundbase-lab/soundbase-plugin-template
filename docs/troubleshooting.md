@@ -126,9 +126,13 @@ none, nothing has asked yet.
 **`discoverDevices` is throwing.** An address with nothing on it is a normal,
 empty result. A throw takes out the whole enumeration.
 
-**The device needs addressing that has to be typed in.** A product with
-`deviceConfigFields` appears as an "add a device" option in the picker rather
-than in the discovered list.
+**The device needs addressing that has to be typed in.** A product with a
+`host` device config field appears as a "(by address)" option in the picker,
+beside anything discovery found.
+
+**A discovered device still asks for its IP address.** The address field is
+missing `manualOnly: true`. See
+[discovered devices](manifest-reference.md#config-fields).
 
 ---
 

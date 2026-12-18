@@ -47,8 +47,8 @@ host still loads on an older one; that is deliberate and load-bearing.
 
 ```json
 "contract": {
-  "core": "1.5",
-  "modules": { "SpectrumAnalyzer": "1.3", "ChannelMonitoring": "1.2", "PropertyControl": "1.1" }
+  "core": "1.6",
+  "modules": { "SpectrumAnalyzer": "1.3", "ChannelMonitoring": "1.3", "PropertyControl": "1.2" }
 }
 ```
 
@@ -144,7 +144,7 @@ Seven node types:
 | `meter`     | `bind`, `metric`, `label?`                         | a meter with the scale and colours of that metric: `AUDIO_LEVEL`, `AUDIO_LEVEL_RIGHT`, `RF_LEVEL`, `QUALITY`, `BATTERY`, `MUTE`, `INTERFERENCE`, `DIVERSITY` |
 | `indicator` | `bind`, `label?`, `tone?`, `on?`                   | a lamp, lit when the bound value equals `on` (default `true`)                                                                                                |
 | `value`     | `bind`, `label?`, `unit?`, `format?`, `precision?` | text; `format` is `text`, `number`, `integer`, `frequency`, `dbm` or `percent`                                                                               |
-| `battery`   | `bind`, `label?`                                   | a battery gauge from `{ percent, lifetimeInMinutes? }` or a bare percentage                                                                                  |
+| `battery`   | `bind`, `label?`                                   | a battery gauge from `{ percent, lifetimeInMinutes? }`, a bar gauge `{ bars, barCount, low }`, or a bare percentage                                          |
 | `text`      | `text`, `tone?`                                    | static text                                                                                                                                                  |
 | `group`     | `children`, `label?`, `direction?`                 | a row or column of nodes in an entity row; in the `channel` slot it only gathers nodes (see below)                                                           |
 | `control`   | `propertyId`, `label?`                             | a `PropertyControl` descriptor, offered in the device's settings                                                                                             |
@@ -218,6 +218,74 @@ Conditions and bound labels read the state that redraws the card. In the
 `channel` slot that is everything except `meters`, which is polled
 separately and cannot drive a label or hide a node.
 
+#### A meter's own scale (ChannelMonitoring 1.3)
+
+A `meter` is drawn on its metric's scale — RF in dBm, audio in dBFS. When
+your device's reading is not in that unit, give the meter a `scale` instead
+of converting the reading into one it does not have:
+
+| Key | Does |
+|---|---|
+| `min`, `max` | the values at which the meter is empty and full; `max` must be greater than `min` |
+| `unit?` | what the value is measured in, shown with the range on hover — name only a unit the reading really has (`"%"` for a relative bar) |
+| `warnAt?`, `alarmAt?` | from these values up the meter is drawn in the warning and alarm colours |
+| `steps?` | how many LEDs the meter has (default 8). `1` makes it a single on/off lamp, in either meter style |
+| `ticks?` | up to 12 labelled points drawn beside the meter on the grid card: a bare number, or `{ value, label? }` (label up to 8 characters, the value when absent). Values are in the scale's units, so a reading you map nonlinearly onto the meter gets its ticks where that reading falls |
+| `tickUnit?` | the unit the tick labels are in, when it is not `unit` — e.g. `"µV"` over a relative RF bar; shown on hover |
+
+The metric still decides the meter's list-view column and colour family. A
+scaled meter is display only: it is not recorded as its metric's telemetry
+and adds no chart to the device's timeline, since its value is in other
+units. `MUTE` and `DIVERSITY` meters, and one-step scales, are lamps in
+both meter styles; a diversity lamp lights in the accent colour, a mute lamp in
+red.
+
+```json
+{ "type": "meter", "bind": "meters.afPercent", "metric": "AUDIO_LEVEL", "label": "AF",
+  "scale": { "min": 0, "max": 100, "unit": "%", "warnAt": 82.5, "alarmAt": 97.5 } },
+{ "type": "meter", "bind": "meters.afPeak", "metric": "AUDIO_PEAK", "label": "PK",
+  "scale": { "min": 0, "max": 1, "steps": 1, "alarmAt": 1 } }
+```
+
+Two adjacent meters whose scales label alike — an A/B pair of RF bars —
+share one column of tick labels between them. The bar itself stays linear in
+the bound value; ticks only letter it. A tick outside `min..max`, or a
+repeated value, is ignored.
+
+```json
+{ "type": "meter", "bind": "meters.rfAPercent", "metric": "RF_LEVEL", "label": "RF A",
+  "scale": { "min": 0, "max": 100, "tickUnit": "µV",
+             "ticks": [ { "value": 11, "label": "3" }, { "value": 34, "label": "10" },
+                        { "value": 56, "label": "30" }, { "value": 79, "label": "100" },
+                        { "value": 100, "label": "300" } ] } }
+```
+
+Presentation options (ChannelMonitoring 1.3, ignored by a host that predates them):
+
+| Key | On | Does |
+|---|---|---|
+| `caption` | `meter` | the grid card's caption under the meter instead of its `label` (`""` for none); a pair sharing a tick column and a caption is captioned once, under it |
+| `shape` | lamp `meter` | `"square"` draws a diversity / peak lamp as a block; `"strip"` draws it as a flat strip as wide as a bar, e.g. an AF peak; round by default |
+| `tone` | `meter` | the colour the meter fills in where nothing is wrong (`info`, `success`, … as on an indicator), in place of its metric's; warning and alarm colours are unchanged |
+
+When a meter strip falls into two or more captioned groups — a pair
+sharing a tick column and a caption, or a captioned meter with its own tick
+column — the grid card draws each group as one half of the strip with a
+divider between them, and writes the captions on one line beneath (e.g. RF
+beside AF). Each group's lamps head its bars at their
+own height in bar style, so an AF peak `strip` sits higher than the RF diversity squares.
+
+Besides PropertyControl 1.1's `label` (the settings row's name), PropertyControl 1.2 descriptors
+may carry `order` (lower first; ties and rows without one keep the order
+`open()` lists them in) and, on a boolean or enum value, `labels` (how each
+value is shown, keyed by the value as a string). Commands still carry the
+value itself.
+
+`scale` is ChannelMonitoring 1.3. A SoundBase or shell that predates it
+drops the key and draws the meter on its metric's scale, where a percentage
+would read as an overloaded dBm or dBFS meter — so depend on the SDK version
+that has it before you use it.
+
 ### `stateKeys`
 
 The keys a `ChannelMonitoring` adapter may pass to `onState`:
@@ -238,6 +306,35 @@ its own `scope` (`device` or `channel`) and `op` (`replace` or `merge`).
 Reporting a key that is not in this list is dropped and flagged as a warning
 on your plugin.
 
+### `alertKinds`
+
+Core 1.6. The conditions your plugin reports that SoundBase may record as
+alerts, in the order the project's alert settings list them:
+
+```json
+"alertKinds": [
+  { "id": "pack-battery-low", "label": "Pack battery low",
+    "help": "A linked bodypack is at or below the project's battery threshold.",
+    "default": true, "severity": "warning" },
+  { "id": "rf-mute", "label": "RF muted",
+    "help": "The transmitter's RF output is off.", "default": false }
+]
+```
+
+|                |                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | what a warning's `kind` names. Part of the alert key SoundBase stores, so never rename it                                         |
+| `label`        | up to 80 characters: the setting's name, the alert log's filter, and the alert's title                                            |
+| `help`         | one or two sentences under the setting                                                                                            |
+| `default`      | whether the kind is on in a project that has never set it                                                                         |
+| `severity`     | optional; what the kind is usually reported at, shown beside it. Each warning still carries its own                               |
+| `clearAfterMs` | optional; how long a warning must stay gone before its alert resolves. Absent, 10 s. Raise it for a condition that comes and goes |
+
+The switches belong to the project, so every Desktop on a project records
+the same alerts. Your adapter learns them from `device.alerts`; see
+[warnings that become alerts](adapter-reference.md#warnings-that-become-alerts--core-16).
+Ids must not repeat.
+
 ## Config fields
 
 Both `deviceConfigFields` and `pluginConfigFields` use one vocabulary, and so
@@ -250,6 +347,7 @@ declares at `open()`. Learn it once.
   "type": "textinput",
   "label": "IP address",
   "required": true,
+  "manualOnly": true,
   "help": "The analyzer's address on the show network."
 }
 ```
@@ -262,6 +360,8 @@ declares at `open()`. Learn it once.
 | `default`            |     | Value the form starts from when the project has none saved.                                                                                                                                                                                                                    |
 | `required`           |     | Marks the field mandatory.                                                                                                                                                                                                                                                     |
 | `secret`             |     | Masks the input. Note that project data is not encrypted — see the caveat below.                                                                                                                                                                                               |
+| `manualOnly`         |     | `deviceConfigFields` only. Asked for only when the user adds a device by address. A device your `discoverDevices` returned is listed without the field, so set it on anything discovery already knows: an address, a port, a pinned fingerprint. See below.                    |
+| `ephemeral`          |     | `deviceConfigFields` only. Handed to your adapter once, on the add that collected it, and never stored in the project: a pairing or setup code. The field starts empty every time. Plugin settings and device controls ignore it and store every value.                        |
 | `choices`            |     | `[{ id, label }]`. Required for `dropdown`, ignored otherwise.                                                                                                                                                                                                                 |
 | `unit`               |     | Suffix shown beside the input, e.g. `dBm`, `Hz`.                                                                                                                                                                                                                               |
 | `min`, `max`, `step` |     | For `number`. **Advisory — clamp in the adapter too.**                                                                                                                                                                                                                         |
@@ -277,6 +377,51 @@ declares at `open()`. Learn it once.
   list of addresses to probe during discovery, a network interface, a
   simulation toggle. The values arrive as the second argument to both your
   exports, and as `this.config`.
+
+**The `host` field.** A `deviceConfigFields` entry whose `id` is exactly
+`host` tells SoundBase that the field holds the device's network address. It
+is optional: `required` only makes the form insist on a value. With it,
+SoundBase:
+
+- refuses a manual add, Single or Bulk, at an address already used by a
+  monitored device in the zone (built-in or plugin, online or offline) or by a
+  device it has discovered, and in Bulk an address entered twice;
+- offers the product in **Bulk Add** when every other required field has a
+  `default`. The row's address fills `host`; the other fields take their
+  defaults. Bulk Add accepts IPv4 addresses only;
+- shows the saved `host` as the address of a device that is offline;
+- lists a spectrum analyzer "by address" in the live-scan picker.
+
+The address check compares IP addresses, not endpoints. Spaces, letter case,
+IPv4 leading zeros and any `:port` are ignored, so a second device at the same
+IP is refused even on another port. Keep a port in a field of its own (for
+example `port`, with a `default`): Bulk Add rejects an address with a port,
+and Single Add passes `host` to your adapter exactly as typed.
+
+The address SoundBase shows and checks is the device's live `transport.host`
+from `listDevices`, else its saved `host`, else the last `transport.host` it
+remembered for the device.
+
+A field with any other id (`ip`, `address`) still reaches your adapter in
+`device.config`, and adding and opening work the same. The address check,
+Bulk Add and the by-address picker do not, and an offline device shows an
+address only if your plugin reported a `transport.host`.
+
+**Discovered devices and `manualOnly`.** SoundBase shows a device's
+`deviceConfigFields` under the picker when the user adds it, including a
+device your `discoverDevices` found. A field without `manualOnly` is asked for
+there too. For an address field that means asking for an address you already
+know, and the user types it in, because an empty field looks like it needs
+filling. Mark every addressing field `manualOnly: true`. The picker then lists
+a discovered device with only the fields that really belong to that unit (a
+connection mode, a setup code), and still asks for all of them on the
+"(by address)" entry it offers for a product with a `host` field. A device a
+user added by hand keeps its address form, because the project has an address
+saved for it.
+
+Your adapter has to work when those fields are absent: take the address from
+the device id you chose (`net:<host>`) or from what discovery last saw, never
+from `device.config` alone.
 
 **Secrets.** `secret: true` masks the input, but device configuration is stored
 in project data that syncs, unencrypted. Do not design a plugin that needs a
@@ -343,9 +488,16 @@ contract, and an old lineage does not make an incompatible plugin compatible.
       "id": "host",
       "type": "textinput",
       "label": "IP address",
-      "required": true
+      "required": true,
+      "manualOnly": true
     },
-    { "id": "port", "type": "number", "label": "Port", "default": 5025 }
+    {
+      "id": "port",
+      "type": "number",
+      "label": "Port",
+      "default": 5025,
+      "manualOnly": true
+    }
   ],
   "stateKeys": []
 }

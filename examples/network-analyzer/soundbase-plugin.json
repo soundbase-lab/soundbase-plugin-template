@@ -37,9 +37,16 @@
       "id": "host",
       "type": "textinput",
       "label": "IP address",
-      "required": true
+      "required": true,
+      "manualOnly": true
     },
-    { "id": "port", "type": "number", "label": "Port", "default": 5025 }
+    {
+      "id": "port",
+      "type": "number",
+      "label": "Port",
+      "default": 5025,
+      "manualOnly": true
+    }
   ],
   "stateKeys": []
 }

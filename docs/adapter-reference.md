@@ -53,7 +53,7 @@ export async function discoverDevices(pluginConfig) {
 | `id` | required | Unique within your plugin and **stable across restarts**. It goes into URLs and into the user's saved project. `usb:<path>` and `net:<host>` are the conventions the first-party plugins use. |
 | `name` | optional | Display name. Falls back to the product's `displayName`. |
 | `product` | required in practice | A `deviceTypeId` from your manifest. A device naming an undeclared product is logged as a warning and ignored. |
-| `transport` | optional | Free-form addressing detail, shown to the user. `{ kind, path }`, `{ kind, host, port }`. |
+| `transport` | optional | Free-form addressing detail, shown to the user. `{ kind, path }`, `{ kind, host, port }`. A `host` is also the address SoundBase checks for duplicates and remembers for the device while it is offline; see [The `host` field](manifest-reference.md#config-fields). |
 
 **When it is called.** Once per second, but only while an *enumeration window*
 is open — SoundBase opens one for 60 seconds each time it lists devices, and
@@ -331,6 +331,51 @@ and your plugin should still run there. For conditions about the plugin as a
 whole rather than one device, `this.updateWarnings(list)` on the plugin class
 does the same thing at plugin level.
 
+#### Warnings that become alerts — core 1.6
+
+A warning is a badge: it shows what is true now and nothing more. A
+condition an operator should *hear about* — a pack going flat, a
+transmitter muting itself — can also be recorded as an **alert** in the
+project's alert log, with a banner, acknowledge, mute and history. To make
+one:
+
+1. Declare the kind in the manifest's
+   [`alertKinds`](manifest-reference.md#alertkinds).
+2. Tag each warning of that kind with `kind`, and with `channel` when the
+   condition is on one channel:
+
+```js
+this.onWarnings?.([
+  { id: 'pack-battery-1-2', kind: 'pack-battery-low', channel: 1,
+    severity: 'warning', message: 'Pack 2 on channel 1 is at 15%.' },
+]);
+```
+
+| | |
+|---|---|
+| `kind` | an `alertKinds` id. A warning without one, or naming a kind you did not declare, stays a badge |
+| `channel` | the 1-based channel the condition is on, as your state keys channels. Absent, the alert is about the whole device |
+| `label` | optional short title; absent, the kind's `label` is used |
+
+Several warnings may share a kind — one per linked pack — as long as each
+has its own `id`; each becomes its own alert. A warning that stops being
+listed resolves its alert after a quiet period, so a condition that flickers
+with every refresh is one alert, not dozens.
+
+Which kinds are on is the **project's** choice, not yours: SoundBase sends
+it, with the project's battery percentages, as `device.alerts`:
+
+```js
+{ enabledKinds: ['pack-battery-low'], batteryWarningPercent: 20, batteryCriticalPercent: 10 }
+```
+
+and, when the project changes them, calls `setAlertSettings(alerts)` on your
+adapter if it has one. Read only what the enabled kinds need — polling a pack
+nobody wants alerts for costs the device a session for nothing — and judge a
+pack battery against the percentages you are sent rather than a threshold of
+your own. Under a host older than 1.6 nothing is sent, and `device.alerts`
+holds each kind's manifest `default` and the default percentages (20 and 10).
+
 ### Shared control — SpectrumAnalyzer 1.1
 
 For an analyzer several clients reach at once — a network box two SoundBase
@@ -450,6 +495,13 @@ this.onState('meters', { timestamp: Date.now(), channels: {
   1: { af: -18.5, afR: -20.1, txOn: true },     // dBFS; rf1..rf6 in dBm; lqi 0–100
 } });
 
+// battery: device-scoped, one value per channel (see "Battery" below)
+this.onState('battery', { timestamp: Date.now(), channels: {
+  1: { percent: 82, lifetimeInMinutes: 310 },   // a measured percentage
+  2: { bars: 1, barCount: 4, low: true },       // a bar gauge
+  3: null,                                      // no reading
+} });
+
 // receivers: the bodypacks paired to an IEM transmitter, as a delta
 this.onState('receivers', {
   added:   [{ id: 'pack:1', name: 'Pack 1', channel: 1, battery: { percent: 92 } }],
@@ -460,6 +512,42 @@ this.onState('receivers', {
 // an extension key, declared as { key: 'x.acme.packLink', scope: 'channel', op: 'merge' }
 this.onState('x.acme.packLink', { channels: { 1: 'pack:1' } });
 ```
+
+**Battery.** Report a channel's battery in one of two forms:
+
+- **A percentage**, `{ percent, lifetimeInMinutes?, charging? }`. The project's
+  battery thresholds decide both the low-battery alert and the red pulse.
+- **A bar gauge**, `{ bars, barCount, low }`, for a device that reports bars
+  rather than a measured charge. `barCount` is an integer of at least 1, and
+  `bars` an integer from 0 to `barCount`; anything else is not a gauge. Always
+  send `barCount`: `bars` without it is read as the older five-bar scale. The
+  gauge fills `bars / barCount` of the bar, coloured and labelled as that
+  percentage. A gauge takes precedence over `percent`, so leave `percent` out.
+
+For a gauge, the LOW state comes only from `low`. The fill and the project's
+threshold play no part:
+
+| `low` | Device Alerts | Battery pulse |
+|---|---|---|
+| `true` | raises a low-battery alert (warning, never critical) | pulses red while Device Alerts is enabled for the project |
+| `false` | clears the alert | none |
+| absent | leaves the alert as it was | none |
+
+The alert and the pulse are separate. The pulse is the battery's own state: it
+keeps going after the alert is acknowledged or muted, and stops when `low`
+turns `false`. While a channel reports `lqi: 0`, its battery is not evaluated
+for alerts, and an open alert stays open. In the cards view, a channel whose
+transmitter is reported off (`txOn: false`, or else `lqi: 0`) does not pulse.
+
+**Unknown is `null`, not zero.** `{ bars: 0, barCount: 4 }` is a real, empty
+reading. When there is no reading, send `null` for that channel. It draws an
+empty gauge and leaves the alert as it was. Do not send `{ bars: null }` or
+`{}`: neither is a gauge, and both draw as an empty 0% bar.
+
+Each channel's value is merged into the one you sent before, so a field you
+leave out keeps its old value. Send the whole object each time. To switch
+forms, set the old form's fields to `null`, or send `null` for the channel
+first.
 
 **Report meters as fast as your hardware does.** The shell coalesces
 `meters` to one patch per 50 ms per device, keeping the latest reading per
@@ -543,6 +631,8 @@ return {
 | Field | What SoundBase does with it |
 |---|---|
 | `label` | the row's name. Without it, one derived from `id` (`dantePrimaryIpMode` reads "Dante Primary Ip Mode"). |
+| `order` | a number that places the row: lower first, rows without one after those with one. Rows with the same `order`, and rows without one, keep the order `properties` lists them in. PropertyControl 1.2. |
+| `value.labels` | on a boolean or enum: `{ [value]: 'Name' }`, the names the select and a read-only row show instead of the raw values. PropertyControl 1.2. |
 | `group` | files the row under the `propertyGroups` entry with that `id`. Rows with no group, or an undeclared one, sit above the groups. |
 | `propertyGroups[].collapsed` | the group starts closed; a closed group shows its first few values in its title. |
 | `propertyGroups[].advanced` | the group stays hidden until the user turns on **Show advanced**. Network addressing usually belongs here. |
@@ -551,12 +641,63 @@ return {
 | `value.format` | on a string: `ipv4` or `subnetMask`. SoundBase will not send a value that does not match. |
 | `effects` | `deviceRestart` or `communicationRestart`: SoundBase asks the user to confirm before sending the change. Declare it on anything that reboots the unit or drops the connection. |
 
-### `close()`, `onWarnings`, `onFatal`
+### Channel scan — the reserved `scan` command
+
+A product that declares the catalog capability `scan` gets SoundBase's
+channel sweep: the Scan button on its channel rows. SoundBase starts and
+stops the sweep through `setProperty` with the reserved `propertyId` `scan`
+— no descriptor needed — and reads the sweep back from the core state key
+`scan`. (Normative: `property-control.openapi.yaml` "The reserved `scan`
+command" and `ScanCommand`; `channel-monitoring.openapi.yaml` "Channel scan"
+and `ScanValue`. PropertyControl 1.2 and ChannelMonitoring 1.3.)
+
+```js
+{ requestId, propertyId: 'scan', channelIndex: 1,
+  value: { action: 'start', startMHz: 470, endMHz: 558, stepKHz: 25 } }
+{ requestId, propertyId: 'scan', channelIndex: 1, value: { action: 'stop' } }
+```
+
+SoundBase asks for the range the device reports (its `frequencyRange`) at the
+step it reports. **Clamp, do not reject:** snap the range into what the
+receiver tunes and the step onto one it supports, start the sweep, and echo
+what you settled on. Then report the sweep as `scan` state, every value
+carrying the channel and an increasing `seq`:
+
+```js
+this.onState('scan', { state: 'started', channel: 1, seq: 0,
+                       startMHz: 470.2, endMHz: 557.8, stepKHz: 25 });
+this.onState('scan', { state: 'result', channel: 1, seq: 1,
+                       data: [{ freq: 470.2, amp: -102.5 }, /* MHz, dBm */] });
+this.onState('scan', { state: 'completed', channel: 1, seq: 412 });
+// or: { state: 'failed', channel: 1, seq, reason: 'Receiver is locked' }
+// after a stop: { state: 'stopped', channel: 1, seq }
+```
+
+- `started` sets the range and step SoundBase measures progress and the end
+  of the sweep against, so send the clamped values, not the request.
+- `result` batches go in ascending frequency, the first near `startMHz`.
+  SoundBase abandons a sweep that delivers no points within 15 seconds.
+- `seq` is there because the shell drops a value identical to the previous
+  one for the same key; two flat-noise batches would otherwise vanish.
+- `completed` ends the sweep; a device that cannot tell when it is done may
+  simply stop at its last batch — points within two steps of `endMHz` end it.
+- If the sweep cannot start at all, throw from `setProperty` (`HttpError(400,
+  …)` for a channel the device does not have, anything else for `503`):
+  SoundBase abandons the sweep at once. A failure later in the sweep is
+  `failed` with a `reason` a person can act on.
+- `stop` for a sweep that is not running does nothing. One sweep runs at a
+  time across SoundBase; a value for another channel, or after SoundBase
+  ended the sweep (stopped, failed, the device removed), is ignored.
+
+### `close()`, `onWarnings`, `onFatal`, `setAlertSettings`
 
 As for the spectrum-analyzer adapter. `close()` stops your timers and
 releases the transport; `onWarnings` reports the complete current set of
-conditions worth a person's attention; `onFatal(err)` says the transport is
-gone. After `onFatal` the shell ignores anything the dead adapter still
+conditions worth a person's attention, and a warning tagged with a declared
+`kind` can become an alert
+([core 1.6](#warnings-that-become-alerts--core-16)); `setAlertSettings` is
+how the project's alert settings reach you after `open()`; `onFatal(err)`
+says the transport is gone. After `onFatal` the shell ignores anything the dead adapter still
 reports, so a late timer tick cannot resurrect a stale reading.
 
 ---

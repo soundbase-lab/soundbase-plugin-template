@@ -109,9 +109,25 @@ same id with an equivalent config changes nothing; with a different config it
 reopens the device. Host-added devices are opened eagerly, so a wrong address
 surfaces immediately as a failed device.
 
+Since core 1.6 the body may also carry `alerts`, the device's alert
+settings (see `PUT /devices/{id}/alerts` below). A re-add that changes only
+`alerts` updates them without reopening the device.
+
 `DELETE /devices` removes every host-added device (project switch, shutdown).
 Discovered devices are unaffected — they describe hardware that is present, not
 hardware in use. `DELETE /devices/{id}` removes one.
+
+### `PUT /devices/{id}/alerts` — core 1.6
+
+```json
+{ "enabledKinds": ["pack-battery-low"],
+  "batteryWarningPercent": 25, "batteryCriticalPercent": 10 }
+```
+
+Which of the manifest's `alertKinds` are on for this device, and the battery
+percentages its project uses. Each call replaces the last; undeclared kinds
+are ignored. `204`. The shell passes the settings to your adapter's
+`setAlertSettings`; the device is not reopened.
 
 ### `PUT /config`
 

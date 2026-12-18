@@ -331,6 +331,41 @@ test('the synthetic IEM is discovered and owning it opens it', async (t) => {
   );
 });
 
+// Core 1.6: the project's alert settings decide which warnings the adapter
+// tags as alerts. Pack 2 starts at 61%, so a warning threshold of 70 makes it
+// low at once and one of 50 does not.
+test('a low pack is reported as an alert warning on its channel', async (t) => {
+  const stream = await openEvents();
+  t.after(() => stream.close());
+  const path = `/devices/${encodeURIComponent(IEM_ID)}`;
+
+  const put = await request('PUT', `${path}/alerts`, {
+    enabledKinds: ['pack-battery-low'],
+    batteryWarningPercent: 70,
+    batteryCriticalPercent: 10,
+  });
+  assert.equal(put.status, 204);
+  await delay(50);
+  const lowPacks = () =>
+    stream.records
+      .filter((r) => r.event === SSE_EVENTS.DEVICE_STATUS)
+      .at(-1)
+      ?.data.status.warnings?.filter((w) => w.kind === 'pack-battery-low') ??
+    [];
+  const [low] = lowPacks();
+  assert.ok(low, 'a pack-battery-low warning');
+  assert.equal(low.channel, '2');
+  assert.equal(low.severity, 'warning');
+  assert.ok(
+    manifest.alertKinds.some((kind) => kind.id === low.kind),
+    'the kind is declared'
+  );
+
+  await request('PUT', `${path}/alerts`, { enabledKinds: [] });
+  await delay(50);
+  assert.deepEqual(lowPacks(), [], 'switched off, the warning goes');
+});
+
 test('a command is accepted with 202 and the device echoes the new value as state', async (t) => {
   const stream = await openEvents();
   t.after(() => stream.close());
